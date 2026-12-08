@@ -15,29 +15,37 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install packages
-        run: npm install
-
-      - name: Add Share and Filesystem plugins
-        id: cap
-        run: |
-          MAJOR=$(node -p "require('./node_modules/@capacitor/core/package.json').version.split('.')[0]")
-          npm install @capacitor/share@$MAJOR @capacitor/filesystem@$MAJOR
-          if [ "$MAJOR" -ge 7 ]; then echo "java=21" >> $GITHUB_OUTPUT; else echo "java=17" >> $GITHUB_OUTPUT; fi
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: ${{ steps.cap.outputs.java }}
+          java-version: 21
 
-      - name: Sync and build
+      - name: Unpack app files
         run: |
+          test -f app-files.zip || { echo "app-files.zip repo ke root mein upload karo"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/build"
+          unzip -q -o app-files.zip -d "$RUNNER_TEMP/build"
+
+      - name: Create Android project
+        working-directory: ${{ runner.temp }}/build
+        run: |
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/share@7 @capacitor/filesystem@7
+          echo '{"appId":"com.alsameer.workshop","appName":"Al Sameer Workshop","webDir":"www","server":{"androidScheme":"https"}}' > capacitor.config.json
+          npx cap add android
+          cp -r res/. android/app/src/main/res/
+          rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
           npx cap sync android
-          cd android
+
+      - name: Build APK
+        working-directory: ${{ runner.temp }}/build/android
+        run: |
+          mkdir -p ~/.android
+          cp ../ci/debug.keystore ~/.android/debug.keystore
           chmod +x gradlew
           ./gradlew assembleDebug
 
       - uses: actions/upload-artifact@v4
         with:
           name: AlSameer-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ runner.temp }}/build/android/app/build/outputs/apk/debug/app-debug.apk
